@@ -1,0 +1,6 @@
+{
+  "functions": {
+    "api/board.js": { "maxDuration": 30 },
+    "api/img.js": { "maxDuration": 30 }
+  }
+}
