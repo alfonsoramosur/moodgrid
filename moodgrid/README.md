@@ -1,35 +1,32 @@
 # Moodgrid
 
-Pega el link de un tablero **público** de Pinterest (o sube imágenes), ordénalas en una cuadrícula **adaptable a la proporción de cada imagen** y descárgala como **JPG**, **ZIP** o **PDF**.
+Pega el link de un tablero **público** de Pinterest (o sube imágenes), ordénalas en una grilla y descárgala como **JPG**, **ZIP** o **PDF**.
 
 ## Distribuciones
-- **Adaptable · filas**: cada fila llena el ancho, las imágenes conservan su proporción y la altura de las filas se ajusta para llenar la página.
-- **Adaptable · columnas (masonry)**: columnas de distinto alto que se estiran hasta el borde inferior.
-- **Cuadrícula uniforme**: columnas × filas fijas.
-- "Rellenar toda la página" recorta un poco para llenar; desactivado, no recorta nada y centra.
-- "Pines por página": reparte en varias páginas (PDF multipágina / ZIP de JPG).
+- **Modular**: cada imagen ocupa un espacio según su proporción y su *tamaño* (S, M, L, XL, XXL). La grilla se acomoda y rellena la página.
+- **Filas adaptables / Columnas (masonry)**: respetan las proporciones y llenan la página.
+- **Cuadrícula uniforme**: columnas × filas fijas; las imágenes grandes ocupan 2×2 o 3×3 celdas.
+- "Pines por página" reparte en varias páginas (PDF multipágina / ZIP de JPG).
 
 ## Editar
 - Arrastra un pin sobre la vista previa: la grilla se reacomoda en vivo.
-- Clic en un pin = seleccionarlo; `Supr` o ✕ = quitarlo (queda atenuado en la bandeja inferior y se puede reactivar).
-- En la bandeja inferior también puedes arrastrar para reordenar, mezclar o reactivar todos.
-
-## Publicar como web (Vercel, gratis)
-1. Instala la CLI una vez: `npm i -g vercel`
-2. En esta carpeta: `vercel` (te pide iniciar sesión) y luego `vercel --prod`.
-   (O sube la carpeta a GitHub e impórtala en vercel.com/new: no necesita configuración.)
-
-`/api/board` y `/api/img` son funciones serverless; `public/` es la interfaz.
+- Clic en un pin = seleccionarlo. Aparece su panel:
+  - **Ancho / Alto** con − y +, o arrastrando los tiradores del borde derecho, inferior o la esquina en todos los modos: en Modular y Cuadrícula cambia las celdas que ocupa; en Filas y Columnas cambia la forma de la celda (1.5× = 50 % más).
+  - **Zoom** 0.5×–4× (también con la rueda del mouse sobre el pin seleccionado).
+  - **Encuadre**: activa y arrastra dentro de la celda para mover la imagen.
+  - **Restablecer** y ✕ para quitar (también `Supr`).
+- En la bandeja inferior puedes reordenar, mezclar o reactivar pines.
 
 ## Ejecutar en tu computadora
-Node 18 o superior, sin instalar paquetes:
-
-    node server.js
-
-y abre http://localhost:3000 (no abras `index.html` con doble clic: no funcionaría la conexión).
+En Mac: doble clic en `Iniciar Moodgrid.command` (la primera vez: clic derecho → Abrir). Necesita Node 18+.
+O en Terminal dentro de la carpeta: `node server.js` y abrir http://localhost:3000
 Modo de prueba sin Pinterest: `MOCK=1 node server.js`
 
+## Publicar como web (Vercel, gratis)
+Sube la carpeta a GitHub e impórtala en vercel.com/new (sin configuración), o usa la CLI: `vercel --prod`.
+`/api/board` y `/api/img` son funciones serverless; `public/` es la interfaz.
+
 ## Limitaciones
-- Solo tableros públicos. Pinterest no ofrece una forma oficial de leerlos; se lee lo mismo que ve el navegador y puede cambiar sin aviso.
-- Pinterest a veces bloquea IPs de servidores en la nube. Si en la versión publicada no carga un tablero pero en tu computadora sí, es eso: usa la versión local o sube las imágenes a mano.
-- En Vercel las imágenes originales de más de ~4 MB se sirven en un tamaño menor (límite de la plataforma).
+- Solo tableros públicos. Pinterest no ofrece una forma oficial de leerlos y puede cambiar sin aviso.
+- Pinterest a veces bloquea IPs de servidores en la nube: si en la web publicada no carga un tablero pero en tu computadora sí, usa la versión local o sube las imágenes.
+- En Vercel las imágenes originales de más de ~4 MB se sirven en un tamaño menor.

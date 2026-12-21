@@ -3,85 +3,93 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Moodgrid — tablero de Pinterest a cuadrícula</title>
+  <title>Moodgrid</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <div class="app">
+
   <aside class="side">
     <header class="brand">
-      <h1>Mood<span>grid</span></h1>
-      <p>Tablero de Pinterest → cuadrícula → JPG / PDF</p>
+      <h1>Moodgrid</h1>
+      <p>Ordena tus referencias en una grilla y exporta.</p>
     </header>
 
     <section>
-      <label class="lbl" for="url">Link del tablero</label>
-      <div class="row">
-        <input id="url" type="text" placeholder="https://www.pinterest.com/usuario/tablero/" spellcheck="false">
-        <button id="load" class="btn primary">Cargar</button>
+      <div class="sec"><i>/01</i> Tablero</div>
+      <div class="field">
+        <input id="url" type="text" placeholder="Link del tablero de Pinterest" spellcheck="false">
+        <button id="load" class="go" aria-label="Cargar tablero">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+        </button>
       </div>
       <p id="status" class="status"></p>
       <label class="drop" id="drop">
         <input id="files" type="file" accept="image/*" multiple hidden>
-        <span>＋ o sube / arrastra imágenes</span>
+        <span>Subir o arrastrar imágenes</span>
       </label>
     </section>
 
     <section>
-      <label class="lbl" for="preset">Formato</label>
+      <div class="sec"><i>/02</i> Formato</div>
       <select id="preset"></select>
-      <div class="seg" id="orient">
-        <button data-v="h" class="on">Horizontal</button>
-        <button data-v="v">Vertical</button>
+      <div class="chips" id="orient">
+        <button class="chip on" data-v="h">Horizontal</button>
+        <button class="chip" data-v="v">Vertical</button>
       </div>
       <div class="row two" id="customBox" hidden>
         <label>Ancho px <input type="number" id="cw" data-k="cw" min="200" max="12000"></label>
         <label>Alto px <input type="number" id="ch" data-k="ch" min="200" max="12000"></label>
       </div>
-      <label class="lbl" for="quality">Resolución de exportación</label>
+      <label class="lbl" for="quality">Resolución</label>
       <select id="quality" data-k="quality">
-        <option value="1">Normal (pantalla · A4 a 150 dpi)</option>
-        <option value="2">Alta ×2 (A4 a 300 dpi · imágenes originales)</option>
+        <option value="1">Normal · A4 a 150 dpi</option>
+        <option value="2">Alta ×2 · A4 a 300 dpi</option>
       </select>
     </section>
 
     <section>
-      <label class="lbl" for="mode">Distribución</label>
+      <div class="sec"><i>/03</i> Distribución</div>
       <select id="mode" data-k="mode">
-        <option value="rows">Adaptable · filas (respeta proporciones)</option>
-        <option value="cols">Adaptable · columnas (masonry)</option>
+        <option value="mod">Modular · tamaños por imagen</option>
+        <option value="rows">Filas adaptables</option>
+        <option value="cols">Columnas (masonry)</option>
         <option value="grid">Cuadrícula uniforme</option>
       </select>
-      <label class="chk"><input type="checkbox" id="fill" data-k="fill"> Rellenar toda la página (recorta un poco)</label>
-      <label class="chk"><input type="checkbox" id="auto" data-k="auto"> Automático (columnas / filas)</label>
+      <label class="chk"><input type="checkbox" id="fill" data-k="fill"><span>Rellenar toda la página</span></label>
+      <label class="chk"><input type="checkbox" id="auto" data-k="auto"><span>Columnas / filas automáticas</span></label>
       <div class="row two">
         <label>Columnas <input type="number" id="cols" data-k="cols" min="1" max="30"></label>
         <label>Filas <input type="number" id="rows" data-k="rows" min="1" max="30"></label>
       </div>
       <div class="row two">
-        <label>Pines por página (0 = todos) <input type="number" id="perPage" data-k="perPage" min="0" max="500"></label>
+        <label>Pines por página <input type="number" id="perPage" data-k="perPage" min="0" max="500" placeholder="0 = todos"></label>
       </div>
       <label class="lbl" for="fit">Ajuste en cuadrícula uniforme</label>
       <select id="fit" data-k="fit">
-        <option value="cover">Recortar para llenar la celda</option>
-        <option value="contain">Mostrar completo (sin recortar)</option>
+        <option value="cover">Llenar la celda</option>
+        <option value="contain">Imagen completa</option>
       </select>
     </section>
 
     <section>
-      <label class="lbl">Espacio entre pines <b id="gapV"></b></label>
-      <input type="range" id="gap" data-k="gap" min="0" max="6" step="0.25">
-      <label class="lbl">Margen de la página <b id="marginV"></b></label>
-      <input type="range" id="margin" data-k="margin" min="0" max="12" step="0.25">
-      <label class="lbl">Bordes redondeados <b id="radiusV"></b></label>
-      <input type="range" id="radius" data-k="radius" min="0" max="8" step="0.25">
-      <label class="lbl">Color de fondo</label>
-      <div class="row colors">
-        <input type="color" id="bg" data-k="bg">
+      <div class="sec"><i>/04</i> Estilo</div>
+      <label class="lbl">Espacio <b id="gapV"></b></label>
+      <input type="range" id="gap" data-k="gap" min="0" max="60" step="1">
+      <label class="lbl">Margen <b id="marginV"></b></label>
+      <input type="range" id="margin" data-k="margin" min="0" max="160" step="1">
+      <label class="lbl">Bordes <b id="radiusV"></b></label>
+      <input type="range" id="radius" data-k="radius" min="0" max="100" step="1">
+      <label class="lbl">Fondo</label>
+      <div class="colors">
+        <label class="pick" title="Color personalizado"><input type="color" id="bg" data-k="bg" aria-label="Color de fondo"><span>+</span></label>
         <button class="sw" data-c="#ffffff" style="background:#ffffff" title="Blanco"></button>
         <button class="sw" data-c="#f4f1ec" style="background:#f4f1ec" title="Hueso"></button>
-        <button class="sw" data-c="#d9d9d9" style="background:#d9d9d9" title="Gris"></button>
-        <button class="sw" data-c="#111111" style="background:#111111" title="Negro"></button>
+        <button class="sw" data-c="#d9d6cf" style="background:#d9d6cf" title="Arena"></button>
+        <button class="sw" data-c="#1b1b1d" style="background:#1b1b1d" title="Negro"></button>
       </div>
     </section>
   </aside>
@@ -89,33 +97,54 @@
   <main class="main">
     <div class="stage" id="stage">
       <canvas id="cv"></canvas>
-      <div id="selBox" hidden><button id="selDel" title="Quitar este pin (Supr)">✕</button></div>
-      <div class="empty" id="empty">Pega el link de un tablero público o sube imágenes</div>
+      <div id="selBox" hidden><i class="hd" id="hR" title="Arrastra para cambiar el ancho"></i><i class="hd" id="hB" title="Arrastra para cambiar el alto"></i><i class="hd" id="hC" title="Arrastra para cambiar ancho y alto"></i></div>
+
+      <div id="insp" hidden>
+        <span class="inspTitle" id="inspName">Pin</span>
+        <div class="grp" id="dimGrp">
+          <span class="mini">Ancho</span>
+          <div class="step"><button class="chip icon" id="wMinus" aria-label="Menos ancho">−</button><b id="wVal">1</b><button class="chip icon" id="wPlus" aria-label="Más ancho">+</button></div>
+        </div>
+        <div class="grp">
+          <span class="mini">Alto</span>
+          <div class="step"><button class="chip icon" id="hMinus" aria-label="Menos alto">−</button><b id="hVal">1</b><button class="chip icon" id="hPlus" aria-label="Más alto">+</button></div>
+        </div>
+        <div class="grp">
+          <span class="mini">Zoom</span>
+          <input type="range" id="zoom" min="0.5" max="4" step="0.05" value="1">
+        </div>
+        <button class="chip" id="panBtn" title="Arrastra dentro de la celda para mover la imagen; rueda para zoom">Encuadre</button>
+        <button class="chip" id="resetBtn">Restablecer</button>
+        <button class="chip" id="selDel" title="Quitar este pin de la grilla (Supr)">Quitar</button>
+        <button class="chip icon" id="selClose" title="Cerrar (Esc)">✕</button>
+      </div>
     </div>
 
     <div class="bar">
       <div class="pager">
-        <button id="prev" class="btn ghost" title="Página anterior">‹</button>
+        <button id="prev" class="chip icon" title="Página anterior">‹</button>
         <span id="pageLbl">Página 1 / 1</span>
-        <button id="next" class="btn ghost" title="Página siguiente">›</button>
+        <button id="next" class="chip icon" title="Página siguiente">›</button>
         <span id="info" class="info"></span>
       </div>
       <div class="actions">
         <button id="dlJpg" class="btn">Descargar JPG</button>
-        <button id="dlZip" class="btn" hidden>Todas las páginas (ZIP)</button>
-        <button id="dlPdf" class="btn primary">Descargar PDF</button>
+        <button id="dlZip" class="btn" hidden>Todas (ZIP)</button>
+        <button id="dlPdf" class="btn solid">Descargar PDF</button>
       </div>
     </div>
 
-    <div class="trayHead">
-      <span>Pines <b id="count">0</b> · arrastra en la vista previa o aquí para reordenar · clic aquí = quitar/poner</span>
-      <span>
-        <button id="shuffle" class="btn ghost sm">Mezclar</button>
-        <button id="all" class="btn ghost sm">Activar todos</button>
-        <button id="clear" class="btn ghost sm">Vaciar</button>
-      </span>
+    <div class="trayCard">
+      <div class="trayHead">
+        <span><i>/05</i> Pines <b id="count">0</b> · arrastra para reordenar · clic para quitar o poner</span>
+        <span>
+          <button id="shuffle" class="chip">Mezclar</button>
+          <button id="all" class="chip">Activar todos</button>
+          <button id="clear" class="chip">Vaciar</button>
+        </span>
+      </div>
+      <div class="tray" id="tray"></div>
     </div>
-    <div class="tray" id="tray"></div>
   </main>
 </div>
 <script src="app.js"></script>

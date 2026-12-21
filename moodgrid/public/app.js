@@ -6,11 +6,11 @@ const $ = (s) => document.querySelector(s);
 /* ---------------- Formatos ---------------- */
 // w,h = píxeles en horizontal a resolución normal · pt = tamaño de página PDF en puntos
 const PRESETS = {
-  '16:9': { label: '16:9 (pantalla, slides · vertical = 9:16)', w: 1920, h: 1080, pt: [960, 540] },
+  '16:9': { label: '16:9 · pantalla (vertical 9:16)', w: 1920, h: 1080, pt: [960, 540] },
   '4:3': { label: '4:3', w: 1600, h: 1200, pt: [800, 600] },
-  '3:2': { label: '3:2 (foto)', w: 1800, h: 1200, pt: [900, 600] },
+  '3:2': { label: '3:2 · foto', w: 1800, h: 1200, pt: [900, 600] },
   '5:4': { label: 'Instagram 4:5 (vertical)', w: 1350, h: 1080, pt: [675, 540], defaultOrient: 'v' },
-  '1:1': { label: '1:1 (cuadrado)', w: 1600, h: 1600, pt: [800, 800], square: true },
+  '1:1': { label: '1:1 · cuadrado', w: 1600, h: 1600, pt: [800, 800], square: true },
   A4: { label: 'A4', w: 1754, h: 1240, pt: [841.89, 595.28] },
   A3: { label: 'A3', w: 2480, h: 1754, pt: [1190.55, 841.89] },
   A5: { label: 'A5', w: 1240, h: 874, pt: [595.28, 419.53] },
@@ -20,20 +20,21 @@ const PRESETS = {
 
 const DEFAULTS = {
   preset: '16:9', orient: 'h', cw: 1920, ch: 1080,
-  mode: 'rows', fill: true, auto: true, cols: 4, rows: 3, perPage: 0, fit: 'cover',
-  gap: 1.5, margin: 3, radius: 1.5, bg: '#ffffff', quality: 1,
+  mode: 'mod', fill: true, auto: true, cols: 4, rows: 3, perPage: 0, fit: 'cover',
+  gap: 12, margin: 32, radius: 16, bg: '#f4f1ec', quality: 1,
 };
 
 const state = Object.assign({}, DEFAULTS, loadSettings(), { pins: [], page: 0, title: 'moodgrid' });
+if (!['mod', 'rows', 'cols', 'grid'].includes(state.mode)) state.mode = 'mod';
 
 function loadSettings() {
-  try { return JSON.parse(localStorage.getItem('moodgrid.settings') || '{}'); } catch { return {}; }
+  try { return JSON.parse(localStorage.getItem('moodgrid.settings.v3') || '{}'); } catch { return {}; }
 }
 function saveSettings() {
   try {
     const o = {};
     for (const k of Object.keys(DEFAULTS)) o[k] = state[k];
-    localStorage.setItem('moodgrid.settings', JSON.stringify(o));
+    localStorage.setItem('moodgrid.settings.v3', JSON.stringify(o));
   } catch { /* sin almacenamiento */ }
 }
 
@@ -50,16 +51,117 @@ function pageSize() {
 }
 
 const active = () => state.pins.filter((p) => !p.off);
+const sizeOf = (p) => (p && p.size) || 1; // factor de tamaño: 0.5 · 1 · 1.5 · 2 · 3
 
 /* ================================================================== */
 /* MOTOR DE LAYOUT                                                     */
-/* Cada función recibe proporciones (ancho/alto) y devuelve rectángulos */
-/* en un área Wc × Hc (sin margen).                                    */
 /* ================================================================== */
 const DEMO_AR = [0.7, 1, 0.75, 1.4, 0.66, 1.2, 0.8, 1.5, 0.7, 0.9];
+const DEMO_SIZE = [1, 2, 1, 1, 1.5, 1, 1, 1, 1, 1];
+const arEff = (p) => Math.min(4, Math.max(0.25, arOf(p) * (p.rw || 1) / (p.rh || 1)));
 const arOf = (p) => (p ? Math.min(3.5, Math.max(0.3, p.ar || 0.75)) : 0.8);
 
-/* Reparte n imágenes en k filas consecutivas equilibrando la suma de proporciones */
+/* ---------- Empaquetado en una rejilla de unidades (dense first-fit) ---------- */
+function packInto(spans, Cu, maxRows) {
+  const occ = [];
+  const placed = [];
+  const row = (y) => { while (occ.length <= y) occ.push(new Int16Array(Cu).fill(-1)); return occ[y]; };
+  const fits = (x, y, sx, sy) => {
+    for (let yy = y; yy < y + sy; yy++) {
+      if (yy >= occ.length) continue;
+      for (let xx = x; xx < x + sx; xx++) if (occ[yy][xx] >= 0) return false;
+    }
+    return true;
+  };
+  for (let i = 0; i < spans.length; i++) {
+    const sx = Math.max(1, Math.min(spans[i].sx, Cu)), sy = Math.max(1, Math.min(spans[i].sy, maxRows));
+    let done = false;
+    for (let y = 0; y + sy <= maxRows && !done; y++) {
+      for (let x = 0; x <= Cu - sx; x++) {
+        if (fits(x, y, sx, sy)) {
+          for (let yy = y; yy < y + sy; yy++) { const rw = row(yy); for (let xx = x; xx < x + sx; xx++) rw[xx] = i; }
+          placed.push({ i, x, y, sx, sy });
+          done = true;
+          break;
+        }
+      }
+      if (y > occ.length + 1) break;
+    }
+    if (!done) return { placed, count: i, occ };
+  }
+  return { placed, count: spans.length, occ };
+}
+
+/* Rellena huecos: cada imagen crece (abajo, derecha, arriba, izquierda) hacia celdas vacías */
+function growIntoHoles(placed, occ, Cu, R) {
+  while (occ.length < R) occ.push(new Int16Array(Cu).fill(-1));
+  const rowFree = (y, x, sx) => { for (let xx = x; xx < x + sx; xx++) if (occ[y][xx] >= 0) return false; return true; };
+  const colFree = (x, y, sy) => { for (let yy = y; yy < y + sy; yy++) if (occ[yy][x] >= 0) return false; return true; };
+  let changed = true, guard = 0;
+  while (changed && guard++ < 80) {
+    changed = false;
+    for (const q of placed) {
+      if (q.y + q.sy < R && rowFree(q.y + q.sy, q.x, q.sx)) { for (let xx = q.x; xx < q.x + q.sx; xx++) occ[q.y + q.sy][xx] = q.i; q.sy++; changed = true; }
+      if (q.x + q.sx < Cu && colFree(q.x + q.sx, q.y, q.sy)) { for (let yy = q.y; yy < q.y + q.sy; yy++) occ[yy][q.x + q.sx] = q.i; q.sx++; changed = true; }
+      if (q.y > 0 && rowFree(q.y - 1, q.x, q.sx)) { for (let xx = q.x; xx < q.x + q.sx; xx++) occ[q.y - 1][xx] = q.i; q.y--; q.sy++; changed = true; }
+      if (q.x > 0 && colFree(q.x - 1, q.y, q.sy)) { for (let yy = q.y; yy < q.y + q.sy; yy++) occ[yy][q.x - 1] = q.i; q.x--; q.sx++; changed = true; }
+    }
+  }
+}
+
+/* Escala (solo hacia abajo) y centra el conjunto dentro del área */
+function fitCentered(rects, Wc, Hc, Wn, Hn) {
+  const sc = Math.min(1, Hc / Hn, Wc / Wn);
+  const ox = (Wc - Wn * sc) / 2, oy = (Hc - Hn * sc) / 2;
+  for (const r of rects) { r.x = r.x * sc + ox; r.y = r.y * sc + oy; r.w *= sc; r.h *= sc; }
+}
+
+/* ---------- Modular: cada imagen ocupa un nº de unidades según su tamaño y proporción ---------- */
+function layoutMod(items, Wc, Hc, g, fill, colsFixed) {
+  const n = items.length;
+  if (!n) return { rects: [], c: 1 };
+  const ar = items.map((p, i) => (p ? arOf(p) : DEMO_AR[i % DEMO_AR.length]));
+  const sz = items.map((p, i) => (p ? sizeOf(p) : DEMO_SIZE[i % DEMO_SIZE.length]));
+
+  const build = (Cu) => {
+    const spans = items.map((_, i) => {
+      const p = items[i];
+      const sx = Math.max(1, Math.min(Cu, (p && p.mx) || Math.round(2 * sz[i])));
+      return { sx, sy: Math.max(1, (p && p.my) || Math.round((2 * sx) / ar[i])) };
+    });
+    const res = packInto(spans, Cu, Infinity);
+    const R = res.occ.length;
+    growIntoHoles(res.placed, res.occ, Cu, R);
+    const uw = (Wc - g * (Cu - 1)) / Cu, uh = uw / 2;
+    const f = (Hc - g * (R - 1)) / (R * uh);
+    const nat = R * uh + g * (R - 1);
+    let crop = 0;
+    for (const q of res.placed) {
+      const cw = q.sx * uw + (q.sx - 1) * g, chh = (q.sy * uh + (q.sy - 1) * g) * (fill ? f : 1);
+      crop += Math.abs(Math.log(cw / chh / ar[q.i]));
+    }
+    crop /= res.placed.length;
+    const cost = (fill ? Math.abs(Math.log(f)) : Math.abs(Math.log(nat / Hc))) + 0.6 * crop;
+    return { Cu, placed: res.placed, R, uw, uh, f, nat, cost };
+  };
+
+  let best;
+  if (colsFixed) best = build(Math.max(2, 2 * colsFixed));
+  else for (let Cu = 4; Cu <= Math.min(36, Math.max(4, 2 * n + 4)); Cu += 2) { const b = build(Cu); if (!best || b.cost < best.cost) best = b; }
+
+  const { placed, R, uw, uh, nat, Cu } = best;
+  const rh = fill ? (Hc - g * (R - 1)) / R : uh;
+  const rects = placed.map((q) => ({
+    i: q.i,
+    x: q.x * (uw + g), y: q.y * (rh + g),
+    w: q.sx * uw + (q.sx - 1) * g, h: q.sy * rh + (q.sy - 1) * g,
+    sx: q.sx, sy: q.sy, ux: uw + g, uy: rh + g,
+  }));
+  if (!fill) fitCentered(rects, Wc, Hc, Wc, nat);
+  return { rects, c: Cu / 2 };
+}
+
+/* ---------- Filas justificadas ---------- */
 function partitionRows(ar, k) {
   const n = ar.length, S = [0];
   for (let i = 0; i < n; i++) S.push(S[i] + ar[i]);
@@ -82,7 +184,6 @@ function partitionRows(ar, k) {
   return out;
 }
 
-/* Filas justificadas: cada fila ocupa todo el ancho; la altura de cada fila se adapta */
 function layoutRows(ar, Wc, Hc, g, fill) {
   const n = ar.length;
   if (!n) return [];
@@ -103,7 +204,7 @@ function layoutRows(ar, Wc, Hc, g, fill) {
     const Ht = sumH + g * (k - 1);
     const f = (Hc - g * (k - 1)) / sumH;
     const cost = fill ? Math.abs(Math.log(f)) : Math.abs(Math.log(Ht / Hc));
-    if (!best || cost < best.cost) best = { cost, rows, Ht, f, k };
+    if (!best || cost < best.cost) best = { cost, rows, Ht, f };
   }
   const { rows, Ht, f } = best;
   const rects = [];
@@ -122,7 +223,7 @@ function layoutRows(ar, Wc, Hc, g, fill) {
   return rects;
 }
 
-/* Columnas tipo masonry; con "fill" cada columna se estira para llegar al borde inferior */
+/* ---------- Columnas (masonry) ---------- */
 function layoutCols(ar, Wc, Hc, g, fill, C0) {
   const n = ar.length;
   if (!n) return { rects: [], C: 1 };
@@ -165,14 +266,7 @@ function layoutCols(ar, Wc, Hc, g, fill, C0) {
   return { rects, C: best.C };
 }
 
-/* Escala (solo hacia abajo) y centra el conjunto dentro del área */
-function fitCentered(rects, Wc, Hc, Wn, Hn) {
-  const sc = Math.min(1, Hc / Hn, Wc / Wn);
-  const ox = (Wc - Wn * sc) / 2, oy = (Hc - Hn * sc) / 2;
-  for (const r of rects) { r.x = r.x * sc + ox; r.y = r.y * sc + oy; r.w *= sc; r.h *= sc; }
-}
-
-/* Cuadrícula uniforme */
+/* ---------- Cuadrícula uniforme (con tamaños en celdas) ---------- */
 function bestGrid(n, W, H) {
   if (n <= 0) return { c: 1, r: 1 };
   let best = null;
@@ -184,46 +278,71 @@ function bestGrid(n, W, H) {
   return best;
 }
 
-/* Layout completo de una página (coordenadas en px base de la página) */
+const gridSpan = (p, c, r) => {
+  const k = Math.max(1, Math.round(sizeOf(p)));
+  return { sx: Math.min((p && p.gx) || k, c), sy: Math.min((p && p.gy) || k, r) };
+};
+
+function gridPages(list, c, r) {
+  const pages = [];
+  let start = 0;
+  while (start < list.length) {
+    const rest = list.slice(start);
+    const res = packInto(rest.map((p) => gridSpan(p, c, r)), c, r);
+    const count = Math.max(1, res.count);
+    pages.push(rest.slice(0, count));
+    start += count;
+  }
+  return pages;
+}
+
+/* ---------- Layout completo de una página (coordenadas en px base) ---------- */
 function pageLayout(pageIdx) {
   const { W, H } = pageSize();
   const list = active();
   const demo = list.length === 0;
   const short = Math.min(W, H);
-  const m = (state.margin / 100) * short, g = (state.gap / 100) * short;
+  const m = +state.margin || 0, g = +state.gap || 0;
   const Wc = W - 2 * m, Hc = H - 2 * m;
   const mode = state.mode;
 
-  let c = 0, r = 0, per;
+  let c = 0, r = 0, pages;
   if (mode === 'grid') {
     const n = list.length || 8;
     if (state.auto) ({ c, r } = bestGrid(n, W, H));
     else { c = Math.max(1, +state.cols | 0); r = Math.max(1, +state.rows | 0); }
-    per = c * r;
+    pages = demo ? [Array(Math.min(8, c * r)).fill(null)] : gridPages(list, c, r);
   } else {
-    per = state.perPage > 0 ? +state.perPage : list.length || DEMO_AR.length;
+    const per = state.perPage > 0 ? +state.perPage : list.length || DEMO_AR.length;
+    pages = [];
+    if (demo) pages.push(DEMO_AR.slice(0, Math.min(per, DEMO_AR.length)).map(() => null));
+    else for (let i = 0; i < list.length; i += per) pages.push(list.slice(i, i + per));
   }
-  const pages = Math.max(1, Math.ceil(list.length / per));
-  const idx = Math.min(Math.max(0, pageIdx), pages - 1);
-  const items = demo ? DEMO_AR.slice(0, Math.min(per, DEMO_AR.length)).map(() => null) : list.slice(idx * per, (idx + 1) * per);
+  const idx = Math.min(Math.max(0, pageIdx), pages.length - 1);
+  const items = pages[idx];
 
   let rects = [];
   if (mode === 'grid') {
     const cw = (Wc - g * (c - 1)) / c, ch = (Hc - g * (r - 1)) / r;
-    rects = items.map((_, i) => ({ i, x: (i % c) * (cw + g), y: Math.floor(i / c) * (ch + g), w: cw, h: ch, fit: state.fit }));
+    const res = packInto(items.map((p) => gridSpan(p, c, r)), c, r);
+    rects = res.placed.map((q) => ({
+      i: q.i, x: q.x * (cw + g), y: q.y * (ch + g),
+      w: q.sx * cw + (q.sx - 1) * g, h: q.sy * ch + (q.sy - 1) * g, fit: state.fit,
+      sx: q.sx, sy: q.sy, ux: cw + g, uy: ch + g,
+    }));
+  } else if (mode === 'mod') {
+    const res = layoutMod(items, Wc, Hc, g, state.fill, state.auto ? 0 : +state.cols | 0);
+    rects = res.rects;
+    c = res.c;
+  } else if (mode === 'rows') {
+    rects = layoutRows(items.map((p, i) => (p ? arEff(p) : DEMO_AR[i])), Wc, Hc, g, state.fill);
   } else {
-    const ar = items.map((p, i) => (demo ? DEMO_AR[i] : arOf(p)));
-    if (mode === 'rows') {
-      rects = layoutRows(ar, Wc, Hc, g, state.fill);
-    } else {
-      const res = layoutCols(ar, Wc, Hc, g, state.fill, state.auto ? 0 : +state.cols | 0);
-      rects = res.rects;
-      c = res.C;
-    }
-    rects.forEach((q) => (q.fit = 'cover'));
+    const res = layoutCols(items.map((p, i) => (p ? arEff(p) : DEMO_AR[i])), Wc, Hc, g, state.fill, state.auto ? 0 : +state.cols | 0);
+    rects = res.rects;
+    c = res.C;
   }
-  rects.forEach((q) => { q.x += m; q.y += m; q.p = items[q.i]; });
-  return { W, H, m, g, pages, page: idx, per, n: list.length, rects, c, r, mode };
+  rects.forEach((q) => { q.x += m; q.y += m; q.p = items[q.i]; if (!q.fit) q.fit = 'cover'; });
+  return { W, H, m, g, pages: pages.length, page: idx, n: list.length, rects, c, r, mode };
 }
 
 /* ---------------- Carga de imágenes ---------------- */
@@ -283,28 +402,34 @@ function roundedPath(ctx, x, y, w, h, r) {
   else ctx.rect(x, y, w, h);
 }
 
-function drawCell(ctx, img, x, y, w, h, fit, rad) {
+/* Tamaño de la imagen dentro de su celda: base (cover/contain) × zoom del pin */
+function fitDims(ar, w, h, fit, zoom) {
+  const base = fit === 'contain' ? Math.min(w, h * ar) : Math.max(w, h * ar);
+  const dw = base * (zoom || 1);
+  return { dw, dh: dw / ar };
+}
+
+function drawCell(ctx, img, p, x, y, w, h, fit, rad) {
   ctx.save();
   if (!img) {
     roundedPath(ctx, x, y, w, h, Math.min(rad, w / 2, h / 2));
-    ctx.fillStyle = 'rgba(128,128,128,.22)';
+    ctx.fillStyle = 'rgba(128,128,128,.2)';
     ctx.fill();
     ctx.restore();
     return;
   }
   const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
-  if (fit === 'contain') {
-    const sc = Math.min(w / iw, h / ih);
-    const dw = iw * sc, dh = ih * sc, dx = x + (w - dw) / 2, dy = y + (h - dh) / 2;
-    roundedPath(ctx, dx, dy, dw, dh, Math.min(rad, dw / 2, dh / 2));
+  const { dw, dh } = fitDims(iw / ih, w, h, fit, p && p.zoom);
+  const fx = p && p.fx != null ? p.fx : 0.5;
+  const fy = p && p.fy != null ? p.fy : dh > h ? 0.35 : 0.5;
+  const x0 = x + (w - dw) * fx, y0 = y + (h - dh) * fy;
+  // parte visible = imagen ∩ celda
+  const vx = Math.max(x, x0), vy = Math.max(y, y0);
+  const vw = Math.min(x + w, x0 + dw) - vx, vh = Math.min(y + h, y0 + dh) - vy;
+  if (vw > 0 && vh > 0) {
+    roundedPath(ctx, vx, vy, vw, vh, Math.min(rad, vw / 2, vh / 2));
     ctx.clip();
-    ctx.drawImage(img, dx, dy, dw, dh);
-  } else {
-    roundedPath(ctx, x, y, w, h, Math.min(rad, w / 2, h / 2));
-    ctx.clip();
-    const sc = Math.max(w / iw, h / ih);
-    const sw = w / sc, sh = h / sc;
-    ctx.drawImage(img, (iw - sw) / 2, (ih - sh) * 0.35, sw, sh, x, y, w, h);
+    ctx.drawImage(img, x0, y0, dw, dh);
   }
   ctx.restore();
 }
@@ -319,11 +444,11 @@ async function drawPage(cv, pageIdx, tw, mode, isStale) {
   const s = tw / L.W;
   const outW = Math.round(L.W * s), outH = Math.round(L.H * s);
   const short = Math.min(L.W, L.H);
-  const rad = (state.radius / 100) * short * s;
+  const rad = (+state.radius || 0) * s;
 
   const imgs = await Promise.all(L.rects.map((q) => {
     if (!q.p) return null;
-    const hq = mode === 'export' && (+state.quality > 1 || q.w * s > 640);
+    const hq = mode === 'export' && (+state.quality > 1 || q.w * s * (q.p.zoom || 1) > 640);
     return hq ? getHQ(q.p) : getThumb(q.p);
   }));
   if (isStale && isStale()) return null;
@@ -335,13 +460,13 @@ async function drawPage(cv, pageIdx, tw, mode, isStale) {
   ctx.imageSmoothingQuality = 'high';
   ctx.fillStyle = state.bg;
   ctx.fillRect(0, 0, outW, outH);
-  L.rects.forEach((q, i) => drawCell(ctx, imgs[i], q.x * s, q.y * s, q.w * s, q.h * s, q.fit, rad));
+  L.rects.forEach((q, i) => drawCell(ctx, imgs[i], q.p, q.x * s, q.y * s, q.w * s, q.h * s, q.fit, rad));
   return L;
 }
 
 /* ---------------- Vista previa ---------------- */
 const cv = $('#cv'), stage = $('#stage');
-let token = 0, pending = false, view = null, sel = null;
+let token = 0, pending = false, view = null, sel = null, panMode = false;
 
 function scheduleRender() {
   if (pending) return;
@@ -353,7 +478,7 @@ async function renderPreview() {
   const t = ++token;
   const { W, H } = pageSize();
   const box = stage.getBoundingClientRect();
-  const sc = Math.min((box.width - 32) / W, (box.height - 32) / H);
+  const sc = Math.min((box.width - 40) / W, (box.height - 40 - 64) / H);
   const cssW = Math.max(60, W * sc), cssH = (H / W) * cssW;
   const dpr = window.devicePixelRatio || 1;
   const L = await drawPage(cv, state.page, Math.round(cssW * dpr), 'preview', () => t !== token);
@@ -366,26 +491,30 @@ async function renderPreview() {
   updateSel();
 }
 
-const MODE_TXT = { rows: 'filas adaptables', cols: 'columnas', grid: 'cuadrícula' };
+const MODE_TXT = { mod: 'modular', rows: 'filas', cols: 'columnas', grid: 'cuadrícula' };
 function updateInfo(L) {
   const q = +state.quality;
   $('#pageLbl').textContent = `Página ${L.page + 1} / ${L.pages}`;
   $('#prev').disabled = L.page <= 0;
   $('#next').disabled = L.page >= L.pages - 1;
   $('#dlZip').hidden = L.pages < 2;
-  $('#dlJpg').textContent = L.pages > 1 ? 'Descargar JPG (esta página)' : 'Descargar JPG';
-  const dims = L.mode === 'grid' ? ` · ${L.c}×${L.r}` : L.mode === 'cols' ? ` · ${L.c} col.` : '';
+  $('#dlJpg').textContent = L.pages > 1 ? 'JPG (esta página)' : 'Descargar JPG';
+  const dims = L.mode === 'grid' ? ` · ${L.c}×${L.r}` : L.mode === 'cols' || L.mode === 'mod' ? ` · ${L.c} col.` : '';
   $('#info').textContent = `${L.n} pines · ${MODE_TXT[L.mode]}${dims} · ${L.W * q}×${L.H * q}px`;
   $('#count').textContent = `${L.n}/${state.pins.length}`;
-  $('#empty').hidden = state.pins.length > 0;
+  const em = $('#empty'); if (em) em.hidden = state.pins.length > 0;
 }
 
-/* ---------------- Selección y arrastre sobre la vista previa ---------------- */
-const selBox = $('#selBox');
+/* ---------------- Selección, tamaño, zoom y encuadre ---------------- */
+const selBox = $('#selBox'), insp = $('#insp');
+
+function selRect() {
+  return view && sel ? view.L.rects.find((r) => r.p === sel) : null;
+}
 
 function updateSel() {
-  const q = view && sel && view.L.rects.find((r) => r.p === sel);
-  if (!q || sel.off) { selBox.hidden = true; return; }
+  const q = selRect();
+  if (!q || sel.off) { selBox.hidden = true; insp.hidden = true; return; }
   const cr = cv.getBoundingClientRect(), sr = stage.getBoundingClientRect();
   const k = view.cssW / view.L.W;
   selBox.hidden = false;
@@ -393,7 +522,85 @@ function updateSel() {
   selBox.style.top = cr.top - sr.top + q.y * k + 'px';
   selBox.style.width = q.w * k + 'px';
   selBox.style.height = q.h * k + 'px';
+
+  insp.hidden = false;
+  $('#inspName').textContent = 'Pin ' + (state.pins.indexOf(sel) + 1);
+  const units = isUnits();
+  $('#wVal').textContent = units ? q.sx : (sel.rw || 1).toFixed(2).replace(/0$/, '') + '×';
+  $('#hVal').textContent = units ? q.sy : (sel.rh || 1).toFixed(2).replace(/0$/, '') + '×';
+  $('#zoom').value = sel.zoom || 1;
+  $('#panBtn').classList.toggle('on', panMode);
+  cv.style.cursor = panMode ? 'move' : 'default';
 }
+
+function selectPin(p) {
+  sel = p;
+  if (!p) panMode = false;
+  scheduleRender();
+}
+
+const dimKeys = () => (state.mode === 'grid' ? ['gx', 'gy'] : ['mx', 'my']);
+function setSpan(sx, sy) {
+  const q = selRect();
+  if (!q || !sel) return;
+  const [kx, ky] = dimKeys();
+  const maxX = state.mode === 'grid' ? view.L.c : 40, maxY = state.mode === 'grid' ? view.L.r : 60;
+  sel[kx] = Math.max(1, Math.min(maxX, sx));
+  sel[ky] = Math.max(1, Math.min(maxY, sy));
+  scheduleRender();
+}
+const isUnits = () => state.mode === 'mod' || state.mode === 'grid';
+const clampF = (v) => Math.round(Math.min(3, Math.max(0.5, v)) * 20) / 20;
+function setFactor(fw, fh) {
+  if (!sel) return;
+  sel.rw = clampF(fw); sel.rh = clampF(fh);
+  scheduleRender();
+}
+function step(dw, dh) {
+  const q = selRect();
+  if (!q || !sel) return;
+  if (isUnits()) setSpan(q.sx + dw, q.sy + dh);
+  else setFactor((sel.rw || 1) + 0.25 * dw, (sel.rh || 1) + 0.25 * dh);
+}
+$('#wMinus').onclick = () => step(-1, 0);
+$('#wPlus').onclick = () => step(1, 0);
+$('#hMinus').onclick = () => step(0, -1);
+$('#hPlus').onclick = () => step(0, 1);
+
+// Tiradores: arrastrar el borde derecho (ancho), el inferior (alto) o la esquina (ambos)
+let rz = null;
+[['#hR', 1, 0], ['#hB', 0, 1], ['#hC', 1, 1]].forEach(([id, ax, ay]) => {
+  const el = $(id);
+  el.addEventListener('pointerdown', (e) => {
+    const q = selRect();
+    if (!q) return;
+    e.preventDefault(); e.stopPropagation();
+    el.setPointerCapture(e.pointerId);
+    rz = { ax, ay, x0: e.clientX, y0: e.clientY, sx: q.sx, sy: q.sy, ux: q.ux, uy: q.uy, w: q.w, h: q.h, rw: sel.rw || 1, rh: sel.rh || 1 };
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!rz || rz.ax !== ax || rz.ay !== ay) return;
+    const k = view.cssW / view.L.W;
+    if (!isUnits()) {
+      const fw = rz.ax ? rz.rw * (rz.w + (e.clientX - rz.x0) / k) / rz.w : rz.rw;
+      const fh = rz.ay ? rz.rh * (rz.h + (e.clientY - rz.y0) / k) / rz.h : rz.rh;
+      setFactor(fw, fh);
+      return;
+    }
+    const nx = rz.ax ? rz.sx + Math.round((e.clientX - rz.x0) / k / rz.ux) : rz.sx;
+    const ny = rz.ay ? rz.sy + Math.round((e.clientY - rz.y0) / k / rz.uy) : rz.sy;
+    const q = selRect();
+    if (q && (nx !== q.sx || ny !== q.sy)) setSpan(nx, ny);
+  });
+  const end = () => { rz = null; };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+});
+$('#zoom').addEventListener('input', (e) => { if (sel) { sel.zoom = +e.target.value; scheduleRender(); } });
+$('#panBtn').onclick = () => { panMode = !panMode; updateSel(); };
+$('#resetBtn').onclick = () => { if (sel) { delete sel.zoom; delete sel.fx; delete sel.fy; delete sel.size; delete sel.rw; delete sel.rh; delete sel.mx; delete sel.my; delete sel.gx; delete sel.gy; scheduleRender(); } };
+$('#selDel').onclick = () => removeSelected();
+$('#selClose').onclick = () => selectPin(null);
 
 function hitTest(e) {
   if (!view) return null;
@@ -414,18 +621,37 @@ function movePin(pin, beforePin) {
 
 cv.addEventListener('pointerdown', (e) => {
   const hit = hitTest(e);
-  if (!hit) { sel = null; updateSel(); return; }
+  if (!hit) { if (!panMode) selectPin(null); return; }
   cv.setPointerCapture(e.pointerId);
-  drag = { p: hit.p, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, active: false };
+  if (panMode && hit.p === sel) {
+    drag = { kind: 'pan', p: sel, lx: e.clientX, ly: e.clientY };
+    return;
+  }
+  drag = { kind: 'move', p: hit.p, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, active: false };
 });
 
 cv.addEventListener('pointermove', (e) => {
-  if (!drag) { cv.style.cursor = hitTest(e) ? 'grab' : 'default'; return; }
+  if (!drag) { if (!panMode) cv.style.cursor = hitTest(e) ? 'grab' : 'default'; return; }
+
+  if (drag.kind === 'pan') {
+    const q = selRect();
+    if (!q) return;
+    const k = view.cssW / view.L.W;
+    const dx = (e.clientX - drag.lx) / k, dy = (e.clientY - drag.ly) / k;
+    drag.lx = e.clientX; drag.ly = e.clientY;
+    const { dw, dh } = fitDims(sel.ar || 0.75, q.w, q.h, q.fit, sel.zoom);
+    const fx = sel.fx != null ? sel.fx : 0.5, fy = sel.fy != null ? sel.fy : dh > q.h ? 0.35 : 0.5;
+    if (Math.abs(q.w - dw) > 1) sel.fx = Math.min(1, Math.max(0, fx + dx / (q.w - dw)));
+    if (Math.abs(q.h - dh) > 1) sel.fy = Math.min(1, Math.max(0, fy + dy / (q.h - dh)));
+    scheduleRender();
+    return;
+  }
+
   if (!drag.active) {
     if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 6) return;
     drag.active = true;
-    sel = null;
     selBox.hidden = true;
+    insp.hidden = true;
     cv.classList.add('grabbing');
     ghost = document.createElement('div');
     ghost.id = 'ghost';
@@ -447,36 +673,46 @@ cv.addEventListener('pointermove', (e) => {
   }
 });
 
-function endDrag(e) {
+function endDrag() {
   if (!drag) return;
-  const wasActive = drag.active;
-  if (!wasActive) { sel = sel === drag.p ? null : drag.p; updateSel(); }
+  const d = drag;
+  drag = null;
   if (ghost) ghost.remove();
   ghost = null;
   cv.classList.remove('grabbing');
-  drag = null;
-  if (wasActive) renderTray();
+  if (d.kind === 'move') {
+    if (d.active) renderTray();
+    else selectPin(sel === d.p ? null : d.p);
+  }
 }
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
+
+// Rueda sobre la celda seleccionada = zoom
+cv.addEventListener('wheel', (e) => {
+  const q = selRect();
+  if (!q || !hitTest(e) || hitTest(e).p !== sel) return;
+  e.preventDefault();
+  sel.zoom = Math.min(4, Math.max(0.5, (sel.zoom || 1) * Math.exp(-e.deltaY * 0.0015)));
+  scheduleRender();
+}, { passive: false });
 
 function removeSelected() {
   if (!sel) return;
   sel.off = true;
   sel = null;
+  panMode = false;
   refresh();
 }
-$('#selDel').onclick = removeSelected;
 document.addEventListener('keydown', (e) => {
-  if ((e.key === 'Delete' || e.key === 'Backspace') && sel && !/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName)) {
-    e.preventDefault();
-    removeSelected();
-  }
+  if (/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range') return;
+  if ((e.key === 'Delete' || e.key === 'Backspace') && sel) { e.preventDefault(); removeSelected(); }
+  if (e.key === 'Escape') selectPin(null);
 });
 
 /* ---------------- Exportación ---------------- */
 const fileBase = () =>
-  (state.title || 'moodgrid').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+  (state.title || 'moodgrid').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'moodgrid';
 
 function save(blob, name) {
@@ -550,7 +786,7 @@ function makePDF(pages) {
   const num = (v) => (Math.round(v * 100) / 100).toString();
   const obj = (id, body) => { offsets[id] = len; push(`${id} 0 obj\n${body}\nendobj\n`); };
 
-  push('%PDF-1.4\n%âãÏÓ\n');
+  push('%PDF-1.4\n%\u00e2\u00e3\u00cf\u00d3\n');
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${3 + 3 * i} 0 R`).join(' ')}] /Count ${pages.length} >>`);
   pages.forEach((p, i) => {
@@ -613,7 +849,7 @@ function setMsg(msg, cls) { lastMsg = [msg, cls]; setStatus(msg, cls); }
 function networkHint() {
   return location.protocol === 'file:'
     ? 'Abriste el archivo directamente. Entra por la dirección del servidor (http://localhost:3000 si lo corres en tu computadora).'
-    : 'No pude conectar con el servidor. Si lo corres en tu computadora, revisa que la terminal con `node server.js` siga abierta.';
+    : 'No pude conectar con el servidor. Si lo corres en tu computadora, revisa que la ventana de Terminal siga abierta.';
 }
 
 async function loadBoard() {
@@ -621,7 +857,7 @@ async function loadBoard() {
   if (!url) return setMsg('Pega primero el link del tablero.', 'err');
   const btn = $('#load');
   btn.disabled = true;
-  setStatus('Leyendo el tablero… (puede tardar unos segundos)');
+  setStatus('Leyendo el tablero…');
   try {
     let r;
     try { r = await fetch('/api/board?url=' + encodeURIComponent(url)); }
@@ -665,7 +901,7 @@ function renderTray() {
   tray.innerHTML = '';
   state.pins.forEach((p, i) => {
     const d = document.createElement('div');
-    d.className = 't' + (p.off ? ' off' : '');
+    d.className = 't' + (p.off ? ' off' : '') + (p === sel ? ' sel' : '');
     d.draggable = true;
     d.title = p.title || '';
     const im = document.createElement('img');
@@ -701,21 +937,21 @@ function syncControls() {
   $('#customBox').hidden = state.preset !== 'custom';
   const p = PRESETS[state.preset];
   $('#orient').style.display = state.preset === 'custom' || (p && p.square) ? 'none' : '';
-  document.querySelectorAll('#orient button').forEach((b) => b.classList.toggle('on', b.dataset.v === state.orient));
+  document.querySelectorAll('#orient .chip').forEach((b) => b.classList.toggle('on', b.dataset.v === state.orient));
   document.querySelectorAll('[data-k]').forEach((el) => {
     const v = state[el.dataset.k];
     if (el.type === 'checkbox') el.checked = !!v; else el.value = v;
   });
-  const grid = state.mode === 'grid', cols = state.mode === 'cols', rows = state.mode === 'rows';
-  $('#fill').disabled = grid;
-  $('#auto').disabled = rows;
-  $('#cols').disabled = rows || state.auto;
-  $('#rows').disabled = !grid || state.auto;
-  $('#perPage').disabled = grid;
-  $('#fit').disabled = !grid;
-  $('#gapV').textContent = state.gap + '%';
-  $('#marginV').textContent = state.margin + '%';
-  $('#radiusV').textContent = state.radius + '%';
+  const m = state.mode;
+  $('#fill').disabled = m === 'grid';
+  $('#auto').disabled = m === 'rows';
+  $('#cols').disabled = m === 'rows' || state.auto;
+  $('#rows').disabled = m !== 'grid' || state.auto;
+  $('#perPage').disabled = m === 'grid';
+  $('#fit').disabled = m !== 'grid';
+  $('#gapV').textContent = state.gap + ' px';
+  $('#marginV').textContent = state.margin + ' px';
+  $('#radiusV').textContent = state.radius + ' px';
 }
 
 document.querySelectorAll('[data-k]').forEach((el) => {
@@ -745,7 +981,7 @@ $('#preset').addEventListener('input', (e) => {
   state.page = 0;
   saveSettings(); syncControls(); scheduleRender();
 });
-document.querySelectorAll('#orient button').forEach((b) => (b.onclick = () => {
+document.querySelectorAll('#orient .chip').forEach((b) => (b.onclick = () => {
   state.orient = b.dataset.v; state.page = 0;
   saveSettings(); syncControls(); scheduleRender();
 }));
@@ -766,8 +1002,8 @@ document.addEventListener('drop', (e) => {
   if (e.dataTransfer && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files); }
 });
 
-$('#prev').onclick = () => { state.page--; sel = null; scheduleRender(); };
-$('#next').onclick = () => { state.page++; sel = null; scheduleRender(); };
+$('#prev').onclick = () => { state.page--; selectPin(null); };
+$('#next').onclick = () => { state.page++; selectPin(null); };
 $('#shuffle').onclick = () => {
   for (let i = state.pins.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -776,10 +1012,10 @@ $('#shuffle').onclick = () => {
   refresh();
 };
 $('#all').onclick = () => { state.pins.forEach((p) => (p.off = false)); refresh(); };
-$('#clear').onclick = () => { state.pins = []; state.page = 0; sel = null; thumbCache.clear(); setMsg('', ''); refresh(); };
+$('#clear').onclick = () => { state.pins = []; state.page = 0; sel = null; panMode = false; thumbCache.clear(); setMsg('', ''); refresh(); };
 
 new ResizeObserver(scheduleRender).observe(stage);
 
 syncControls();
 refresh();
-window.__moodgrid = { state, pageLayout }; // útil para depurar en consola
+window.__moodgrid = { state, pageLayout, select: (i) => selectPin(state.pins[i]) }; // útil para depurar

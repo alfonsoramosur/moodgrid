@@ -1,7 +1,7 @@
 {
   "name": "moodgrid",
-  "version": "1.0.0",
-  "description": "Ordena los pines de un tablero de Pinterest en una cuadrícula y descárgala como JPG o PDF",
+  "version": "2.0.0",
+  "description": "Ordena los pines de un tablero de Pinterest en una cuadrícula adaptable y descárgala como JPG o PDF",
   "main": "server.js",
   "scripts": { "start": "node server.js" },
   "engines": { "node": ">=18" },
